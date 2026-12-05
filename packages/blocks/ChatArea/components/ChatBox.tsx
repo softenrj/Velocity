@@ -25,7 +25,7 @@ function ChatBox({ sendChat }: { sendChat: (prompt: string) => void }) {
     <section className=" flex h-full w-full flex-col items-center justify-center">
 
       <AnimatePresence>
-        {!chatBegin && (
+        {chatBegin && (
           <motion.div
             initial={{ opacity: 1, y: 0, scale: 1 }}
             exit={{
@@ -55,7 +55,7 @@ function ChatBox({ sendChat }: { sendChat: (prompt: string) => void }) {
       <motion.div
         layout
         animate={{
-          y: chatBegin ? "calc(40vh - 20px)" : "0px",
+          y: !chatBegin ? "calc(40vh - 20px)" : "0px",
         }}
         transition={{
           duration: 0.7,
@@ -67,7 +67,7 @@ function ChatBox({ sendChat }: { sendChat: (prompt: string) => void }) {
           }`}
       >
         <AnimatePresence>
-          {!chatBegin && (
+          {chatBegin && (
             <motion.div
               initial={{ opacity: 1, height: "auto" }}
               exit={{ opacity: 0, height: 0, filter: "blur(8px)" }}
@@ -125,7 +125,7 @@ function ChatBox({ sendChat }: { sendChat: (prompt: string) => void }) {
       </motion.div>
 
       <AnimatePresence>
-        {!chatBegin && (
+        {chatBegin && (
           <motion.div
             initial={{ opacity: 1, y: 0, filter: "blur(0px)" }}
             exit={{ opacity: 0, y: 10, filter: "blur(10px)" }}

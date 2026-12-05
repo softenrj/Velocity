@@ -28,7 +28,6 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
 
     const router = useRouter();
 
-
     const initialize = React.useCallback(async (f: boolean = false) => {
         setStatus('loading');
 

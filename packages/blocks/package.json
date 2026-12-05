@@ -11,8 +11,8 @@
   "license": "ISC",
   "type": "module",
   "peerDependencies": {
-    "react-hot-toast": "^2.6.1",
-    "@tanstack/react-query": "^5.104.2"
+    "@tanstack/react-query": "^5.104.2",
+    "react-hot-toast": "^2.6.1"
   },
   "devDependencies": {
     "@types/react": "catalog:",
@@ -21,6 +21,8 @@
     "typescript": "^7.0.2"
   },
   "dependencies": {
+    "@pierre/highlights": "catalog:",
+    "@pierre/words": "catalog:",
     "@velocity/assets": "workspace:^",
     "@velocity/axios": "catalog:",
     "@velocity/contexts": "catalog:",
@@ -28,6 +30,7 @@
     "axios": "catalog:",
     "lucide-react": "^1.48.0",
     "motion": "catalog:",
-    "next": "catalog:"
+    "next": "catalog:",
+    "thinking-orbs": "catalog:"
   }
 }

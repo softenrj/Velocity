@@ -45,17 +45,11 @@ function Main({ chatId }: { chatId?: string }) {
 
   return (
     <div className="flex flex-col h-full relative overflow-hidden w-full flex-1 font-lora">
-      {chatBegin && (
+      {!chatBegin && (
         <div
-          className="flex hide-sb flex-col overflow-auto absolute z-1 left-[10%] right-[10%] top-[5%] py-8 h-[76%] pr-2 space-y-6 [mask-image:linear-gradient(to_bottom,transparent_0%,black_6%,black_94%,transparent_100%)] [-webkit-mask-image:linear-gradient(to_bottom,transparent_0%,black_6%,black_94%,transparent_100%)]"
+          className="flex hide-sb flex-col overflow-auto absolute z-1 left-[20%] right-[20%] top-[5%] py-8 h-[76%] pr-2 space-y-6 [mask-image:linear-gradient(to_bottom,transparent_0%,black_6%,black_94%,transparent_100%)] [-webkit-mask-image:linear-gradient(to_bottom,transparent_0%,black_6%,black_94%,transparent_100%)]"
         >
-          {/* {MOCK_CHAT_MESSAGES.map((msg, idx) => (
-            <ChatMessage
-              userPrompt={msg.userPrompt}
-              steps={msg.steps}
-              content={msg.content}
-            />
-          ))} */}
+          <ChatMessage _chatId="" />
         </div>
       )}
       <ChatBox sendChat={sendChat} />

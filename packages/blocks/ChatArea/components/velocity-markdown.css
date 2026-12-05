@@ -1,0 +1,117 @@
+.velocity-prose {
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+  font-size: 1rem;
+  line-height: 1.75;
+  color: inherit;
+}
+
+/* Paragraphs & Lists */
+.velocity-prose p {
+  margin-bottom: 1.15em;
+}
+.velocity-prose p:last-child {
+  margin-bottom: 0;
+}
+.velocity-prose ul,
+.velocity-prose ol {
+  margin: 0.75em 0 1.25em 1.5em;
+}
+.velocity-prose li {
+  margin-bottom: 0.45em;
+}
+.velocity-prose li::marker {
+  color: #71717a;
+}
+
+/* Headings */
+.velocity-prose h1,
+.velocity-prose h2,
+.velocity-prose h3 {
+  font-weight: 600;
+  letter-spacing: -0.015em;
+  margin-top: 1.5em;
+  margin-bottom: 0.6em;
+  line-height: 1.35;
+}
+.velocity-prose h1 { font-size: 1.5rem; }
+.velocity-prose h2 { font-size: 1.25rem; }
+.velocity-prose h3 { font-size: 1.1rem; }
+
+/* Inline Code Pills */
+.velocity-prose :not(pre) > code {
+  font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.875em;
+  background-color: rgba(113, 113, 122, 0.14);
+  padding: 0.18em 0.42em;
+  border-radius: 6px;
+}
+
+/* Clean Single-Surface Code Card */
+.velocity-prose [data-code-block],
+.velocity-prose > pre {
+  margin: 1.25em 0;
+  border-radius: 12px;
+  border: 1px solid #e4e4e7;
+  background-color: #ffffff !important;
+  overflow: hidden;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.03);
+}
+
+/* Remove the inner <pre> box & border */
+.velocity-prose [data-code-block] pre {
+  margin: 0 !important;
+  padding: 1rem 1.25rem !important;
+  border: none !important;
+  border-radius: 0 !important;
+  background-color: transparent !important;
+  font-size: 0.875rem;
+  line-height: 1.65;
+}
+
+/* Soft tinted header bar ("typescript", "Copy", "Download") */
+.velocity-prose [data-code-header] {
+  background-color: #f8fafc !important;
+  border-bottom: 1px solid #e4e4e7;
+  padding: 0.5rem 1rem;
+  font-size: 0.78rem;
+  color: #64748b;
+}
+
+/* Dark Mode Support */
+.dark .velocity-prose [data-code-block],
+.dark .velocity-prose > pre {
+  background-color: #18181b !important;
+  border-color: #27272a;
+}
+
+.dark .velocity-prose [data-code-header] {
+  background-color: #121215 !important;
+  border-bottom-color: #27272a;
+  color: #a1a1aa;
+}
+
+/* Clean Minimalist Tables */
+.velocity-prose table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 1.25em 0;
+  font-size: 0.925rem;
+}
+.velocity-prose th {
+  text-align: left;
+  font-weight: 600;
+  padding: 0.65rem 0.85rem;
+  border-bottom: 1px solid rgba(113, 113, 122, 0.3);
+}
+.velocity-prose td {
+  padding: 0.65rem 0.85rem;
+  border-bottom: 1px solid rgba(113, 113, 122, 0.15);
+}
+
+/* Subtle Blockquotes */
+.velocity-prose blockquote {
+  margin: 1.15em 0;
+  padding: 0.25rem 1rem;
+  border-left: 3px solid #8d9190;
+  color: #71717a;
+}
