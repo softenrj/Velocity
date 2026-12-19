@@ -7,6 +7,7 @@ import { pngLogo } from '@velocity/assets'
 import Image from 'next/image'
 import React from 'react'
 import { Cog } from "lucide-react";
+import SettingPanel from "../../Setting";
 
 function SideNavbar() {
     return (
@@ -20,7 +21,7 @@ function SideNavbar() {
             </div>
 
             <div className='py-4'>
-                <Cog className='text-black' />
+                <SettingPanel><Cog className='text-black' /></SettingPanel>
             </div>
         </div>
     )

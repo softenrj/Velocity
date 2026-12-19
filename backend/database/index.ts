@@ -13,3 +13,6 @@ export type { IRepositories } from "./src/repositories.model.js";
 
 export { ApiKeys, AIProvider } from "./src/apikeys.model.js";
 export type { IApiKey } from "./src/apikeys.model.js";
+
+export { AIProviderModel } from "./src/ai.provider.model.js";
+export type { IAIProvider } from "./src/ai.provider.model.js";

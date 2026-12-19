@@ -5,6 +5,8 @@ import mongoose from "mongoose";
 
 export enum AIProvider {
     GOOGLE = "google",
+    LOCALLLM = "local-llm",
+
     // OPENAI = "openai",
     // ANTRHOPIC = "anthropic",
     // COHERE = "cohere",

@@ -4,7 +4,7 @@
 import { Request, Response } from "express";
 import { VelocityError } from "@velocity/error-handler";
 import { InitializeChat, aiApiKeyService } from "@velocity/core";
-import { AIProvider, Repositories } from "@velocity/database";
+import { AIProvider, Repositories, AIProviderModel } from "@velocity/database";
 import mongoose from "mongoose";
 import { sendResponse } from "../types/api.type.js";
 import { SSE_EVENT_KEYS, sseManager } from "@velocity/sse";
@@ -178,7 +178,7 @@ export const deleteApiKey = async (req: Request, res: Response): Promise<void> =
     if (!provider || Object.keys(AIProvider).includes(provider)) throw new VelocityError({ statusCode: 400, message: "Please Select Valid Provider" });
 
     const d = await aiApiKeyService.deleteKey(userId, provider);
-    if (d.deletedCount == 0) {
+    if (!d?.isRevoked) {
         res.status(200).json({ success: true, message: "There is no Key with that provider to delete", data: null });
         return;
     }
@@ -194,9 +194,35 @@ export const getApiKey = async (req: Request, res: Response): Promise<void> => {
     }
 
     const provider = req.params.provider as AIProvider;
+    console.log(Object.values(AIProvider))
 
-    if (!provider || Object.keys(AIProvider).includes(provider)) throw new VelocityError({ statusCode: 400, message: "Please Select Valid Provider" });
+    if (!Object.values(AIProvider).includes(provider as AIProvider)) {
+        throw new VelocityError({ statusCode: 400, message: "Please Select a Valid Provider" });
+    }
 
     const api = await aiApiKeyService.getApiKey(userId, provider);
     sendResponse(res, 200, { success: "true", status: 200, message: "Api Key is fetched successfully", data: api });
+}
+
+export const getProvides = async (req: Request, res: Response): Promise<void> => {
+    const userId = req.userId;
+
+    if (!userId) {
+        throw new VelocityError({ statusCode: 401, message: "UnAuthorized Access" });
+    }
+
+    const providers = await AIProviderModel.find({}, { _id: 1, provider: 1, name: 1, title: 1, description: 1, doc_url: 1, profile: 1, logo_url: 1, website_url: 1, active: 1, category: 1, sortOrder: 1 }).lean();
+    sendResponse(res, 200, { success: "true", status: 200, message: "Fetched providers", data: providers });
+}
+
+export const getProvide = async (req: Request, res: Response): Promise<void> => {
+    const userId = req.userId;
+    const providerId = req.params.providerId;
+
+    if (!userId) {
+        throw new VelocityError({ statusCode: 401, message: "UnAuthorized Access" });
+    }
+
+    const providers = await AIProviderModel.findById(providerId).lean();
+    sendResponse(res, 200, { success: "true", status: 200, message: "Fetched providers", data: providers });
 }

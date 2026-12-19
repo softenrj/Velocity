@@ -71,7 +71,7 @@ class AI_API_KEY {
     }
 
     public getApiKey = async (userId: string, provider: AIProvider) => {
-        const api = await ApiKeys.findOne({ userId, provider, isRevoked: false });
+        const api = await ApiKeys.findOne({ userId, provider, isRevoked: false }).lean();
 
         if (!api) throw new VelocityError({ statusCode: 403, message: "Envalid Provider or Unable to Access Api key" });
         const key = AESGCM.decrypt(api.iv, api.authTag, api.encryptedKey);
@@ -87,7 +87,7 @@ class AI_API_KEY {
     }
 
     public deleteKey = async (userId: string, provider: AIProvider) => {
-        const d = await ApiKeys.deleteOne({ userId, provider });
+        const d = await ApiKeys.findOneAndUpdate({ userId, provider, isRevoked: false }, { isRevoked: true }, { returnDocument: "after" });
         return d;
     }
 
