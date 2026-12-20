@@ -6,7 +6,8 @@ import AESGCM from "@velocity/aes-gcm";
 import GOOGLE_ENGINE from "./google.engin.js";
 
 const AI_PROVIDER_ENGINE = {
-    [AIProvider.GOOGLE]: GOOGLE_ENGINE
+    [AIProvider.GOOGLE]: GOOGLE_ENGINE,
+    [AIProvider.LOCALLLM]: GOOGLE_ENGINE
 } satisfies Record<AIProvider, Object>;
 
 class AI_ENGINE_RJ {
@@ -31,6 +32,12 @@ class AI_ENGINE_RJ {
 
         if (!api) throw new VelocityError({ statusCode: 400, message: "Please SetUp API Key first" });
         const key = AESGCM.decrypt(api.iv, api.authTag, api.encryptedKey);
+        if (!/^[\x21-\x7E]+$/.test(key)) {
+            throw new VelocityError({
+                statusCode: 400,
+                message: "Stored API key is invalid. Please re-enter your API key.",
+            });
+        }
 
         if (this.keyCache.size >= this.MAX_CACHE_SIZE) {
             const oldestKey = this.keyCache.keys().next().value;
@@ -54,13 +61,23 @@ class AI_ENGINE_RJ {
         return engine;
     }
 
-    public generateResponse = async (userId: string, jobId: string, prompt: string, provider?: AIProvider,) => {
-        if (typeof provider === "undefined" || !provider) {
-            // TODO AUTO SELECT
-            return;
+    public generateResponse = async (userId: string, jobId: string, prompt: string, provider?: AIProvider | null,) => {
+        let selectedProvider = provider;
+
+        if (!selectedProvider) {
+            const configuredKey = await ApiKeys.findOne(
+                { userId, isRevoked: false },
+                { provider: 1 }
+            ).lean();
+
+            if (!configuredKey) {
+                throw new VelocityError({ statusCode: 400, message: "Please SetUp API Key first" });
+            }
+
+            selectedProvider = configuredKey.provider;
         }
 
-        const engine = await this.selectModel(userId, provider);
+        const engine = await this.selectModel(userId, selectedProvider);
         engine.getStreamResponse(jobId, prompt)
     }
 }

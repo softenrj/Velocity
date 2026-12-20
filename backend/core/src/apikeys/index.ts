@@ -1,9 +1,11 @@
 // Copyright (c) 2026 Raj
 // See LICENSE for details.
 
-import { AIProvider, ApiKeys } from "@velocity/database";
+import { AIProvider, AIProviderModel, ApiKeys } from "@velocity/database";
 import AESGCM from "@velocity/aes-gcm";
 import { VelocityError } from "@velocity/error-handler";
+import { stringify } from "node:querystring";
+import mongoose from "mongoose";
 
 class AI_API_KEY {
     public setApiKey = async (userId: string, provider: AIProvider, key: string) => {
@@ -93,6 +95,61 @@ class AI_API_KEY {
     }
 
 
+    public getUserAvailableProvidersApi = async (
+        userId: string
+    ): Promise<UserAvailableProvider[]> => {
+        const availableKeys = await ApiKeys.find(
+            { userId, isRevoked: false },
+            { _id: 1, provider: 1 }
+        ).lean();
+
+        if (availableKeys.length === 0) {
+            return [];
+        }
+
+        const slugs = Array.from(
+            new Set(
+                availableKeys
+                    .map((k) => k.provider?.trim())
+                    .filter((p): p is string => Boolean(p))
+            )
+        );
+
+        const providers = await AIProviderModel.find(
+            { provider: { $in: slugs } }, // change to `slug` if your schema uses `slug`
+            { _id: 1, provider: 1, logo_url: 1, title: 1 }
+        ).lean();
+
+        const providerMetaBySlug = new Map(
+            providers.map((p) => [
+                String(p.provider),
+                {
+                    title: p.title ?? String(p.provider),
+                    logo_url: p.logo_url ?? "",
+                },
+            ])
+        );
+
+        return availableKeys.map((keyDoc) => {
+            const slug = String(keyDoc.provider);
+            const meta = providerMetaBySlug.get(slug);
+
+            return {
+                _id: keyDoc._id.toString(),
+                provider: slug,
+                title: meta?.title ?? slug,
+                logo_url: meta?.logo_url ?? "",
+            };
+        });
+
+
+    }
+}
+export interface UserAvailableProvider {
+    _id: string;
+    provider: string;
+    logo_url: string;
+    title: string;
 }
 
 export const aiApiKeyService = new AI_API_KEY;

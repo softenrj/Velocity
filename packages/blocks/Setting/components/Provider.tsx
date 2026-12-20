@@ -113,8 +113,14 @@ export default function Provider({ providerId, onBack }: { providerId: string; o
             if (!providerSlug) throw new Error("Missing provider")
             const trimmed = apiKey.trim()
             if (!trimmed) throw new Error("API key is required")
+            if (!/^[\x21-\x7E]+$/.test(trimmed)) {
+                throw new Error("API key must contain only printable ASCII characters")
+            }
 
-            const encodedKey = encodeURIComponent(trimmed)
+            const encodedKey = btoa(trimmed)
+                .replace(/\+/g, "-")
+                .replace(/\//g, "_")
+                .replace(/=+$/, "")
             const res = mode === "edit"
                 ? await patchApi<ApiResponse<IApiKey>>({
                     url: `${VELOCITY_API_PROVIDER_ROTATE}/${encodedKey}`,

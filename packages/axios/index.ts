@@ -1,8 +1,12 @@
 // Copyright (c) 2026 Raj
 // See LICENSE for details.
 
+import { BASE_API_URL } from "./src/defaultApi";
+
 export { deleteApi, getApi, patchApi, postApi } from "./src/common";
 export type { ApiResponse } from "./src/common";
+
+export const VELOCITY_API_BASE_URL: string = BASE_API_URL
 
 // auth
 export const LOGIN: string = "/user/auth/login"
@@ -22,3 +26,4 @@ export const VELOCITY_API_PROVIDER_KEY: string = "/chatv1/api-keys"
 export const VELOCITY_API_PROVIDER_ROTATE: string = "/chatv1/api-key/rotate"
 export const VELOCITY_API_PROVIDER_ADD_KEY: string = "/chatv1/api-key"
 export const VELOCITY_API_PROVIDER_REVOKE_KEY: string = "/chatv1/api-keys"
+export const VELOCITY_USER_API_PROVIDERS: string = "/chatv1/available/apis"

@@ -10,11 +10,27 @@ import { sendResponse } from "../types/api.type.js";
 import { SSE_EVENT_KEYS, sseManager } from "@velocity/sse";
 import { AiEngine } from "@velocity/ai-engine";
 
+const decodeApiKey = (encodedKey: string): string => {
+    const apiKey = Buffer.from(encodedKey, "base64url").toString("utf-8");
+    if (!/^[\x21-\x7E]+$/.test(apiKey)) {
+        throw new VelocityError({ statusCode: 400, message: "Invalid API key. Please enter a printable ASCII API key." });
+    }
+    return apiKey;
+};
+
 export const chatV1 = async (req: Request, res: Response) => {
     const userId = req.userId;
     const { prompt } = req.body;
     const repositoriesId = req.params.repositoriesId;
 
+    const providerParam = typeof req.query.provider === "string" ? req.query.provider.trim() : "";
+    const validProviders = Object.values(AIProvider) as string[];
+
+    if (!providerParam || (!validProviders.includes(providerParam) && providerParam !== "auto")) {
+        throw new VelocityError({ statusCode: 400, message: "Please Select Valid Provider" });
+    }
+
+    const provider = providerParam === "auto" ? null : providerParam as AIProvider;
     if (!userId) {
         throw new VelocityError({ statusCode: 401, message: "UnAuthorized Access" });
     }
@@ -27,7 +43,7 @@ export const chatV1 = async (req: Request, res: Response) => {
 
     // SSE event
     const jobId = sseManager.createJobId();
-    await AiEngine.generateResponse(userId, jobId, prompt, AIProvider.GOOGLE);
+    await AiEngine.generateResponse(userId, jobId, prompt, provider);
 
     res.status(200).json({ success: true, message: "Successfully generated chat", data: { repositorie, jobId: jobId } })
 }
@@ -43,7 +59,7 @@ export const validateSSEEvent = async (req: Request, res: Response): Promise<voi
 
     if (!jobId) throw new VelocityError({ statusCode: 400, message: "Evalid or Missing Job Id" });
 
-    if (!Object.values(SSE_EVENT_KEYS).includes(key)) throw new VelocityError({ statusCode: 401, message: "Envalid Request" });
+    if (!Object.values(SSE_EVENT_KEYS).includes(key)) throw new VelocityError({ statusCode: 400, message: "Envalid Request" });
 
     sseManager.setAuthUser(userId, key, jobId);
 
@@ -62,7 +78,7 @@ export const chatStream = async (req: Request, res: Response): Promise<void> => 
     if (!sseManager.isAuthUser(jobId, key)) throw new VelocityError({ statusCode: 403, message: "Not Allowed to Access this Stream" });
 
     res.setHeader("Content-Type", "text/event-stream");
-    res.setHeader("Cache-Control", "no-cache");
+    res.setHeader("Cache-Control", "no-cache, no-transform");
     res.setHeader("Connection", "keep-alive");
     res.setHeader("X-Accel-Buffering", "no");
     res.flushHeaders();
@@ -126,7 +142,7 @@ export const setApiKey = async (req: Request, res: Response): Promise<void> => {
 
     if (!provider || Object.keys(AIProvider).includes(provider)) throw new VelocityError({ statusCode: 400, message: "Please Select Valid Provider" });
 
-    const apikey = Buffer.from(encryptedKey, "base64").toString("utf-8");
+    const apikey = decodeApiKey(encryptedKey);
 
     const api = await aiApiKeyService.setApiKey(userId, provider, apikey);
     sendResponse(res, 200, { success: "true", status: 200, message: "Api Key is Set successfully", data: api });
@@ -147,10 +163,10 @@ export const rotateApiKey = async (req: Request, res: Response): Promise<void> =
         throw new VelocityError({ statusCode: 400, message: "Api Key is required" });
     }
 
-    if (!provider || Object.keys(AIProvider).includes(provider)) throw new VelocityError({ statusCode: 400, message: "Please Select Valid Provider" });
+    if (!provider || Object.values(AIProvider).includes(provider)) throw new VelocityError({ statusCode: 400, message: "Please Select Valid Provider" });
 
 
-    const apikey = Buffer.from(encryptedKey, "base64").toString("utf-8");
+    const apikey = decodeApiKey(encryptedKey);
     const api = await aiApiKeyService.rotateKey(userId, provider, apikey);
     sendResponse(res, 200, { success: "true", status: 200, message: "Api Key is Rotate successfully", data: api });
 }
@@ -194,8 +210,6 @@ export const getApiKey = async (req: Request, res: Response): Promise<void> => {
     }
 
     const provider = req.params.provider as AIProvider;
-    console.log(Object.values(AIProvider))
-
     if (!Object.values(AIProvider).includes(provider as AIProvider)) {
         throw new VelocityError({ statusCode: 400, message: "Please Select a Valid Provider" });
     }
@@ -225,4 +239,15 @@ export const getProvide = async (req: Request, res: Response): Promise<void> => 
 
     const providers = await AIProviderModel.findById(providerId).lean();
     sendResponse(res, 200, { success: "true", status: 200, message: "Fetched providers", data: providers });
+}
+
+export const getAvailableAPIs = async (req: Request, res: Response): Promise<void> => {
+    const userId = req.userId;
+
+    if (!userId) {
+        throw new VelocityError({ statusCode: 401, message: "UnAuthorized Access" });
+    }
+
+    const availableProviders = await aiApiKeyService.getUserAvailableProvidersApi(userId);
+    sendResponse(res, 200, { success: "true", status: 200, message: "Available Providers for User", data: availableProviders });
 }

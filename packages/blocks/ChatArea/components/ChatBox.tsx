@@ -3,27 +3,124 @@
 
 "use client";
 
+import { useQuery } from '@tanstack/react-query';
+import { ApiResponse, getApi, VELOCITY_USER_API_PROVIDERS } from '@velocity/axios';
 import { useChatContext } from '@velocity/contexts';
-import { Field, FieldLabel, FieldDescription, Textarea } from '@velocity/ui';
+import { Field, FieldLabel, FieldDescription, Textarea, Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@velocity/ui';
 import { ArrowUp, Asterisk, Bug, Plus } from 'lucide-react';
 import { AnimatePresence, motion } from "motion/react";
-import { useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 
-function ChatBox({ sendChat }: { sendChat: (prompt: string) => void }) {
-  const { chatBegin, setPrompt } = useChatContext();
-  const [value, setValue] = useState<string>("");
-  const [focused, setFocused] = useState(true);
+interface IUserProvider {
+  _id: string;
+  provider: string;
+  logo_url?: string;
+  title?: string;
+}
 
+function normalizeProviders(raw: unknown): IUserProvider[] {
+  const list: unknown[] = Array.isArray(raw)
+    ? raw
+    : raw && typeof raw === "object" && Array.isArray((raw as Record<string, unknown>).providers)
+      ? ((raw as Record<string, unknown>).providers as unknown[])
+      : raw && typeof raw === "object" && "provider" in raw
+        ? [raw]
+        : [];
 
-  const handleSubmit = () => {
-    setPrompt(value);
-    sendChat(value);
-    setValue("");
+  const seen = new Set<string>();
+  const normalized: IUserProvider[] = [];
+
+  for (const item of list) {
+    if (!item || typeof item !== "object") continue;
+    const record = item as Record<string, unknown>;
+    const provider = typeof record.provider === "string" ? record.provider.trim() : "";
+    if (!provider || seen.has(provider)) continue;
+    seen.add(provider);
+
+    const title =
+      typeof record.title === "string" && record.title.trim().length > 0
+        ? record.title.trim()
+        : provider;
+
+    normalized.push({
+      _id: typeof record._id === "string" ? record._id : provider,
+      provider,
+      title,
+      logo_url: typeof record.logo_url === "string" ? record.logo_url : undefined,
+    });
   }
 
-  return (
-    <section className=" flex h-full w-full flex-col items-center justify-center">
+  return normalized;
+}
 
+function ChatBox({
+  sendChat,
+  chatBegin,
+}: {
+  sendChat: (prompt: string, provider: string) => void;
+  chatBegin: boolean;
+}) {
+  const { setPrompt } = useChatContext();
+  const [value, setValue] = useState<string>("");
+  const [selectedProvider, setSelectedProvider] = useState<string>("");
+  const [focused, setFocused] = useState(true);
+  const userPickedRef = useRef(false);
+
+  const { data } = useQuery({
+    queryKey: ['api-provider-user'],
+    queryFn: async () => {
+      const res = await getApi<ApiResponse<IUserProvider[] | { providers?: IUserProvider[] } | null>>({
+        url: VELOCITY_USER_API_PROVIDERS,
+      });
+
+      if (!res?.success) return [];
+      return normalizeProviders(res.data);
+    },
+  });
+
+  const providers = useMemo(() => data ?? [], [data]);
+
+  useEffect(() => {
+    if (providers.length === 0) {
+      setSelectedProvider("");
+      userPickedRef.current = false;
+      return;
+    }
+
+    if (providers.length === 1) {
+      setSelectedProvider(providers[0].provider);
+      return;
+    }
+
+    const currentStillExists =
+      selectedProvider === "auto" ||
+      providers.some((p) => p.provider === selectedProvider);
+
+    if (!currentStillExists || !userPickedRef.current) {
+      setSelectedProvider("auto");
+    }
+  }, [providers, selectedProvider]);
+
+  const handleSelectChange = (nextValue: string | null) => {
+    userPickedRef.current = true;
+    setSelectedProvider(nextValue ?? "");
+  };
+
+  const handleSubmit = () => {
+    const trimmed = value.trim();
+    if (!trimmed) return;
+    setPrompt(trimmed);
+    sendChat(trimmed, selectedProvider);
+    setValue("");
+  };
+
+  const activeProviderLabel =
+    selectedProvider === "auto"
+      ? "Auto"
+      : providers.find((p) => p.provider === selectedProvider)?.title;
+
+  return (
+    <section className="flex h-full w-full flex-col items-center justify-center">
       <AnimatePresence>
         {chatBegin && (
           <motion.div
@@ -61,7 +158,7 @@ function ChatBox({ sendChat }: { sendChat: (prompt: string) => void }) {
           duration: 0.7,
           ease: [0.22, 1, 0.36, 1],
         }}
-        className={`relative z-10 mx-auto w-full  transition-all duration-500 ease-out ${chatBegin
+        className={`relative z-10 mx-auto w-full transition-all duration-500 ease-out ${chatBegin
           ? "max-w-xs sm:max-w-md md:max-w-xl lg:max-w-2xl"
           : "max-w-sm sm:max-w-lg md:max-w-xl lg:max-w-2xl"
           }`}
@@ -92,24 +189,69 @@ function ChatBox({ sendChat }: { sendChat: (prompt: string) => void }) {
           <motion.div
             layout
             data-active={focused}
-            className="ai-border rounded-2xl border group border-black/10 bg-secbg p-2 sm:p-3 shadow-xs"
+            onFocus={() => setFocused(true)}
+            onBlur={() => setFocused(false)}
+            className="ai-border rounded-2xl border group border-black/10 bg-secbg p-2 sm:p-3 shadow-xs overflow-visible"
           >
             <Textarea
               id="textarea-message"
               placeholder="Type your Ticket here."
               onChange={(e) => setValue(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && !e.shiftKey) {
+                  e.preventDefault();
+                  handleSubmit();
+                }
+              }}
               value={value}
               className="w-full max-h-36 sm:max-h-48 min-h-[44px] resize-none border-none bg-transparent! text-base sm:text-sm thin-scrollbar focus-visible:outline-none focus-visible:ring-0 focus-visible:ring-offset-0"
             />
 
             <div className="flex items-center justify-between pt-2">
-              <button
-                type="button"
-                aria-label="Add attachment"
-                className="flex h-8 w-8 sm:h-7 sm:w-7 items-center justify-center rounded-full bg-[#ECECED] transition-colors hover:bg-[#e0e0e1] active:scale-95"
-              >
-                <Plus size={18} className="text-black/70" />
-              </button>
+              <div className="flex items-center gap-2 w-full">
+                <button
+                  type="button"
+                  aria-label="Add attachment"
+                  className="flex h-8 w-8 sm:h-7 sm:w-7 items-center justify-center rounded-full bg-[#ECECED] transition-colors hover:bg-[#e0e0e1] active:scale-95"
+                >
+                  <Plus size={18} className="text-black/70" />
+                </button>
+
+                {providers.length > 0 && (
+                  <Select
+                    value={selectedProvider || undefined}
+                    onValueChange={handleSelectChange}
+                  >
+                    <SelectTrigger className="w-full max-w-44">
+                      <SelectValue placeholder="Provider">
+                        {activeProviderLabel}
+                      </SelectValue>
+                    </SelectTrigger>
+                    <SelectContent className="z-50">
+                      {providers.length > 1 && (
+                        <SelectItem value="auto">Auto</SelectItem>
+                      )}
+                      {providers.map((item) => (
+                        <SelectItem key={item._id} value={item.provider}>
+                          <span className="flex items-center gap-2">
+                            {item.logo_url && (
+                              <img
+                                src={item.logo_url}
+                                alt={item.title}
+                                className="h-3.5 w-3.5 shrink-0 object-contain"
+                                onError={(e) => {
+                                  e.currentTarget.style.display = "none";
+                                }}
+                              />
+                            )}
+                            <span className="truncate">{item.title}</span>
+                          </span>
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                )}
+              </div>
 
               <button
                 type="button"
@@ -141,9 +283,8 @@ function ChatBox({ sendChat }: { sendChat: (prompt: string) => void }) {
           </motion.div>
         )}
       </AnimatePresence>
-
     </section>
-  )
+  );
 }
 
 export default ChatBox;

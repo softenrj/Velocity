@@ -6,45 +6,65 @@ import { sseManager } from "@velocity/sse";
 
 class GOOGLE_ENGINE {
     private key: string;
+
     constructor(key: string) {
         this.key = key;
     }
 
-    public getStreamResponse = async (jobId: string, prompt: string) => {
+    public getStreamResponse = async (
+        jobId: string,
+        prompt: string
+    ): Promise<void> => {
         const client = new GoogleGenAI({ apiKey: this.key });
         let thoughts = "";
         let answer = "";
 
-        const stream = await client.interactions.create({
-            model: "gemini-3.1-flash-lite",
-            input: prompt,
-            generation_config: {
-                thinking_summaries: "auto"
-            },
-            stream: true
-        });
+        try {
+            sseManager.sendEvent(jobId, "status", { state: "started" });
 
-        for await (const event of stream) {
-            if (event.event_type === "step.delta") {
-                if (event.delta.type === "thought_summary") {
-                    if (!thoughts) console.log("Thinking...");
-                    if (event.delta.content?.type === "text") {
-                        const text = event.delta.content.text;
-                        process.stdout.write(`[Thought] ${text}`);
-                        thoughts += text;
-                        sseManager.sendEvent(jobId, 'thought', text);
+            const stream = await client.models.generateContentStream({
+                model: "gemini-3.1-flash-lite",
+                contents: prompt,
+                config: {
+                    thinkingConfig: {
+                        includeThoughts: true,
+                    },
+                },
+            });
+
+            for await (const chunk of stream) {
+                const parts = chunk.candidates?.[0]?.content?.parts ?? [];
+                for (const part of parts) {
+                    const deltaText = part.text ?? "";
+                    if (!deltaText) continue;
+
+                    if (part.thought) {
+                        if (!thoughts) console.log("Thinking...");
+                        process.stdout.write(deltaText);
+                        thoughts += deltaText;
+                        sseManager.sendEvent(jobId, "thought", {
+                            delta: deltaText,
+                            accumulated: thoughts,
+                        });
+                    } else {
+                        if (!answer) console.log("\nAnswer:");
+                        process.stdout.write(deltaText);
+                        answer += deltaText;
+                        sseManager.sendEvent(jobId, "answer", {
+                            delta: deltaText,
+                            accumulated: answer,
+                        });
                     }
-                } else if (event.delta.type === "text" && event.delta.text) {
-                    if (!answer) console.log("\nAnswer:");
-                    process.stdout.write(event.delta.text);
-                    answer += event.delta.text;
-                    sseManager.sendEvent(jobId, 'answer', answer);
                 }
             }
 
+            sseManager.completeJob(jobId, "done", { thoughts, answer });
+        } catch (err) {
+            const message = err instanceof Error ? err.message : "Stream failed";
+            sseManager.completeJob(jobId, "error", { message });
+            console.error(err);
         }
-
-    }
+    };
 }
 
 export default GOOGLE_ENGINE;

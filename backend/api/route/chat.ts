@@ -8,6 +8,7 @@ import * as ChatController from "../controller/chat.controller.js";
 const router: Router = Router();
 
 router.get('/api-providers', isAuthorized, ChatController.getProvides)
+router.get('/available/apis', isAuthorized, ChatController.getAvailableAPIs)
 router.get('/api-provider/:providerId', isAuthorized, ChatController.getProvide)
 router.post('/api-key/:id', isAuthorized, ChatController.setApiKey)
 router.patch('/api-key/rotate/:id', isAuthorized, ChatController.rotateApiKey)

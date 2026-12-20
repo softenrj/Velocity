@@ -26,9 +26,8 @@ app.use(cookieparser())
 app.use(compression({ filter: shouldCompress }))
 
 function shouldCompress(req: Request, res: Response) {
-    if (req.headers['x-no-compression']) {
-        // don't compress responses with this request header
-        return false
+    if (req.headers['x-no-compression'] || res.getHeader('Content-Type') === 'text/event-stream') {
+        return false;
     }
 
     // fallback to standard filter function
