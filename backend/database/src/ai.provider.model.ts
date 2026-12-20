@@ -13,7 +13,6 @@ export interface IAIProvider {
     profile: string;
     logo_url?: string;
     website_url?: string;
-    active: boolean;
     category: 'llm' | 'embedding' | 'image' | 'audio' | 'other';
     // models: {
     //     id: string;
@@ -45,7 +44,6 @@ const AIProviderSchema = new Schema<IAIProvider>({
     profile: { type: String, required: true },
     logo_url: { type: String },
     website_url: { type: String },
-    active: { type: Boolean },
     category: { type: String, enum: ['llm', 'embedding', 'image', 'audio', 'other'], default: 'llm' },
     features: {
         streaming: { type: Boolean, default: true },

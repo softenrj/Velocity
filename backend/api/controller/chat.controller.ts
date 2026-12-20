@@ -211,7 +211,7 @@ export const getProvides = async (req: Request, res: Response): Promise<void> =>
         throw new VelocityError({ statusCode: 401, message: "UnAuthorized Access" });
     }
 
-    const providers = await AIProviderModel.find({}, { _id: 1, provider: 1, name: 1, title: 1, description: 1, doc_url: 1, profile: 1, logo_url: 1, website_url: 1, active: 1, category: 1, sortOrder: 1 }).lean();
+    const providers = await AIProviderModel.find({}, { _id: 1, provider: 1, name: 1, title: 1, description: 1, doc_url: 1, profile: 1, logo_url: 1, website_url: 1, isActive: 1, category: 1, sortOrder: 1 }).lean();
     sendResponse(res, 200, { success: "true", status: 200, message: "Fetched providers", data: providers });
 }
 

@@ -1,8 +1,12 @@
 "use client"
 
-import React, { useState, useEffect } from "react"
+import React, { useState, useEffect, useMemo } from "react"
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query"
-import { ApiResponse, getApi, postApi, patchApi, deleteApi, VELOCITY_API_PROVIDER, VELOCITY_API_PROVIDER_KEY, VELOCITY_API_PROVIDER_ADD_KEY, VELOCITY_API_PROVIDER_REVOKE_KEY, VELOCITY_API_PROVIDER_ROTATE } from "@velocity/axios"
+import {
+    ApiResponse, getApi, postApi, patchApi, deleteApi,
+    VELOCITY_API_PROVIDER, VELOCITY_API_PROVIDER_KEY,
+    VELOCITY_API_PROVIDER_ADD_KEY, VELOCITY_API_PROVIDER_REVOKE_KEY, VELOCITY_API_PROVIDER_ROTATE,
+} from "@velocity/axios"
 import {
     ArrowLeft, ExternalLink, AlertCircle, RefreshCw, Check, X,
     KeyRound, Trash2, Ban, Plus, Pencil, Eye, EyeOff, ShieldCheck, Loader2,
@@ -16,16 +20,35 @@ const FEATURES: Array<{ key: keyof IAIProvider["features"]; label: string }> = [
     { key: "embeddings", label: "Embeddings" },
 ]
 
+/** Guards against {}, [], or non-key payloads being treated as an IApiKey. */
+function normalizeApiKey(raw: unknown): IApiKey | null {
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null
+    const record = raw as Record<string, unknown>
+    const candidate = (record.data && typeof record.data === "object" ? record.data : record) as Record<string, unknown>
+
+    const hasIdentity =
+        typeof candidate.id === "string" ||
+        typeof candidate._id === "string" ||
+        typeof candidate.keyPrefix === "string" ||
+        typeof candidate.maskedKey === "string" ||
+        typeof candidate.provider === "string" ||
+        typeof candidate.isRevoked === "boolean"
+
+    if (!hasIdentity) return null
+    return candidate as unknown as IApiKey
+}
+
 export default function Provider({ providerId, onBack }: { providerId: string; onBack?: () => void }) {
     const qc = useQueryClient()
     const [apiKey, setApiKey] = useState("")
     const [showKey, setShowKey] = useState(false)
     const [mode, setMode] = useState<"closed" | "add" | "edit">("closed")
     const [confirmDelete, setConfirmDelete] = useState(false)
+    const [revokeAction, setRevokeAction] = useState<"revoke" | "remove" | null>(null)
     const [actionError, setActionError] = useState<string | null>(null)
 
     const { data, isLoading, isError, refetch } = useQuery({
-        queryKey: [providerId, "provider"],
+        queryKey: ["provider", providerId],
         enabled: Boolean(providerId),
         queryFn: async () => {
             const res = await getApi<ApiResponse<IAIProvider>>({ url: `${VELOCITY_API_PROVIDER}/${providerId}` })
@@ -35,22 +58,34 @@ export default function Provider({ providerId, onBack }: { providerId: string; o
     })
 
     const providerSlug = data?.provider
-    const keysQueryKey = [providerId, "provider-keys", providerSlug] as const
+    const keysQueryKey = useMemo(
+        () => ["provider-keys", providerId, providerSlug ?? ""] as const,
+        [providerId, providerSlug]
+    )
 
-    const { data: keyData, isLoading: keysLoading } = useQuery({
+    const {
+        data: keyData,
+        isLoading: keysLoading,
+        isError: keysError,
+        refetch: refetchKeys,
+    } = useQuery({
         queryKey: keysQueryKey,
         enabled: Boolean(providerSlug),
+        staleTime: 0,
         queryFn: async () => {
             const res = await getApi<ApiResponse<IApiKey | null>>({
-                url: `${VELOCITY_API_PROVIDER_KEY}/${providerSlug}`,
+                url: `${VELOCITY_API_PROVIDER_KEY}/${encodeURIComponent(providerSlug!)}`,
             })
-            if (!res?.success) return null
-            return res.data ?? null
+            if (!res?.success) {
+                throw new Error(res?.message || "Failed to load API key")
+            }
+            return normalizeApiKey(res.data)
         },
     })
 
     const resetKeyUi = () => {
         setConfirmDelete(false)
+        setRevokeAction(null)
         setMode("closed")
         setApiKey("")
         setShowKey(false)
@@ -59,19 +94,18 @@ export default function Provider({ providerId, onBack }: { providerId: string; o
     useEffect(() => {
         resetKeyUi()
         setActionError(null)
-    }, [providerId, providerSlug])
+    }, [providerId])
 
     useEffect(() => {
         if (mode !== "edit") setApiKey("")
     }, [mode])
 
-    const refreshKeys = async (clearOptimistic = false) => {
-        setActionError(null)
-        resetKeyUi()
-        if (clearOptimistic && providerSlug) {
-            qc.setQueryData(keysQueryKey, null)
+    const syncKeysQuery = async (nextValue?: IApiKey | null) => {
+        if (nextValue !== undefined) {
+            qc.setQueryData(keysQueryKey, nextValue)
         }
-        await qc.invalidateQueries({ queryKey: keysQueryKey })
+        await qc.invalidateQueries({ queryKey: keysQueryKey, exact: true })
+        await refetchKeys()
     }
 
     const saveKey = useMutation({
@@ -79,39 +113,59 @@ export default function Provider({ providerId, onBack }: { providerId: string; o
             if (!providerSlug) throw new Error("Missing provider")
             const trimmed = apiKey.trim()
             if (!trimmed) throw new Error("API key is required")
+
+            const encodedKey = encodeURIComponent(trimmed)
             const res = mode === "edit"
                 ? await patchApi<ApiResponse<IApiKey>>({
-                    url: `${VELOCITY_API_PROVIDER_ROTATE}/${trimmed}`,
+                    url: `${VELOCITY_API_PROVIDER_ROTATE}/${encodedKey}`,
                     values: { provider: providerSlug },
                 })
                 : await postApi<ApiResponse<IApiKey>>({
-                    url: `${VELOCITY_API_PROVIDER_ADD_KEY}/${trimmed}`,
+                    url: `${VELOCITY_API_PROVIDER_ADD_KEY}/${encodedKey}`,
                     values: { provider: providerSlug },
                 })
+
             if (!res?.success) throw new Error(res?.message || "Failed to save API key")
-            return res.data ?? null
+            return normalizeApiKey(res.data)
         },
-        onSuccess: (savedKey) => {
-            if (savedKey) {
-                qc.setQueryData(keysQueryKey, savedKey)
-            }
-            void refreshKeys(false)
+        onSuccess: async (savedKey) => {
+            setActionError(null)
+            resetKeyUi()
+            // Fallback object if backend returns { success: true, data: {} } on create/rotate
+            const optimisticKey: IApiKey = savedKey ?? ({
+                provider: providerSlug,
+                isRevoked: false,
+            } as IApiKey)
+            await syncKeysQuery(optimisticKey)
         },
         onError: (e: Error) => setActionError(e.message),
     })
 
-    const revokeKey = useMutation({
-        mutationFn: async () => {
+    const revokeOrRemoveKey = useMutation({
+        mutationFn: async (intent: "revoke" | "remove") => {
             if (!providerSlug) throw new Error("Missing provider")
+            setRevokeAction(intent)
             const res = await deleteApi<ApiResponse<null>>({
-                url: `${VELOCITY_API_PROVIDER_REVOKE_KEY}/${providerSlug}`,
+                url: `${VELOCITY_API_PROVIDER_REVOKE_KEY}/${encodeURIComponent(providerSlug)}`,
             })
-            if (!res?.success) throw new Error(res?.message || "Failed to revoke API key")
+            if (!res?.success) throw new Error(res?.message || `Failed to ${intent} API key`)
+            return intent
         },
-        onSuccess: () => {
-            void refreshKeys(true)
+        onSuccess: async (intent) => {
+            setActionError(null)
+            resetKeyUi()
+            const nextState: IApiKey | null =
+                intent === "remove"
+                    ? null
+                    : keyData
+                        ? { ...keyData, isRevoked: true }
+                        : null
+            await syncKeysQuery(nextState)
         },
-        onError: (e: Error) => setActionError(e.message),
+        onError: (e: Error) => {
+            setRevokeAction(null)
+            setActionError(e.message)
+        },
     })
 
     if (isLoading) {
@@ -137,7 +191,7 @@ export default function Provider({ providerId, onBack }: { providerId: string; o
                 <button
                     type="button"
                     onClick={() => refetch()}
-                    className="inline-flex items-center gap-1.5 rounded-lg border bg-background px-3 py-1.5 text-xs font-medium shadow-xs transition-colors hover:bg-muted"
+                    className="inline-flex items-center gap-1.5 rounded-md border bg-background px-3 py-1.5 text-xs font-medium shadow-xs transition-colors hover:bg-muted"
                 >
                     <RefreshCw size={12} /> Try again
                 </button>
@@ -145,6 +199,7 @@ export default function Provider({ providerId, onBack }: { providerId: string; o
         )
     }
 
+    const hasKey = Boolean(keyData)
     const revoked = Boolean(keyData?.isRevoked)
 
     return (
@@ -159,10 +214,10 @@ export default function Provider({ providerId, onBack }: { providerId: string; o
                 </button>
             )}
 
-            <div className="overflow-hidden rounded-xl border bg-card">
+            <div className="overflow-hidden rounded-md border bg-card">
                 <div className="flex flex-col gap-4 p-5 sm:flex-row sm:items-start sm:justify-between">
                     <div className="flex min-w-0 items-start gap-3.5">
-                        <div className="flex size-11 shrink-0 items-center justify-center rounded-xl border bg-background p-2 shadow-xs">
+                        <div className="flex size-11 shrink-0 items-center justify-center rounded-sm border bg-background p-2 shadow-xs">
                             <img
                                 src={data.logo_url}
                                 alt={data.name}
@@ -178,7 +233,7 @@ export default function Provider({ providerId, onBack }: { providerId: string; o
                                     {data.category}
                                 </span>
                                 {data.isOfficial && (
-                                    <span className="inline-flex items-center gap-1 rounded-md border border-primary/20 bg-primary/5 px-1.5 py-0.5 text-[10px] font-medium text-primary">
+                                    <span className="inline-flex items-center gap-1 rounded-full border border-primary/20 bg-primary/5 px-1.5 py-0.5 text-[10px] font-medium text-primary">
                                         <ShieldCheck size={10} /> Official
                                     </span>
                                 )}
@@ -197,7 +252,7 @@ export default function Provider({ providerId, onBack }: { providerId: string; o
                                 href={data.doc_url}
                                 target="_blank"
                                 rel="noopener noreferrer"
-                                className="inline-flex items-center gap-1.5 rounded-lg border bg-background px-2.5 py-1.5 text-xs font-medium transition-colors hover:bg-muted"
+                                className="inline-flex items-center gap-1.5 rounded-sm border bg-background px-2.5 py-1.5 text-xs font-medium transition-colors hover:bg-muted"
                             >
                                 Docs <ExternalLink size={12} className="text-muted-foreground" />
                             </a>
@@ -207,7 +262,7 @@ export default function Provider({ providerId, onBack }: { providerId: string; o
                                 href={data.profile}
                                 target="_blank"
                                 rel="noopener noreferrer"
-                                className="inline-flex items-center gap-1.5 rounded-lg border bg-background px-2.5 py-1.5 text-xs font-medium transition-colors hover:bg-muted"
+                                className="inline-flex items-center gap-1.5 rounded-sm border bg-background px-2.5 py-1.5 text-xs font-medium transition-colors hover:bg-muted"
                             >
                                 Console <ExternalLink size={12} className="text-muted-foreground" />
                             </a>
@@ -240,9 +295,9 @@ export default function Provider({ providerId, onBack }: { providerId: string; o
                     <div className="space-y-0.5">
                         <div className="flex items-center gap-2">
                             <h3 className="text-sm font-semibold tracking-tight">API Key</h3>
-                            {!keysLoading && (
+                            {!keysLoading && !keysError && (
                                 <span className="rounded-full bg-muted px-2 py-0.5 text-[10px] font-medium text-muted-foreground">
-                                    {keyData ? (revoked ? "Revoked" : "Configured") : "Not set"}
+                                    {hasKey ? (revoked ? "Revoked" : "Configured") : "Not set"}
                                 </span>
                             )}
                         </div>
@@ -250,7 +305,7 @@ export default function Provider({ providerId, onBack }: { providerId: string; o
                             One key per provider. Modify, revoke, or remove it anytime.
                         </p>
                     </div>
-                    {!keyData && !keysLoading && (
+                    {!hasKey && !keysLoading && (
                         <button
                             type="button"
                             onClick={() => {
@@ -258,7 +313,7 @@ export default function Provider({ providerId, onBack }: { providerId: string; o
                                 setConfirmDelete(false)
                                 setMode((m) => (m === "add" ? "closed" : "add"))
                             }}
-                            className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground shadow-xs transition-opacity hover:opacity-90"
+                            className="inline-flex items-center gap-1.5 cursor-pointer rounded-sm bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground shadow-xs transition-opacity hover:opacity-90"
                         >
                             {mode === "add" ? <X size={13} /> : <Plus size={13} />}
                             {mode === "add" ? "Cancel" : "Add API Key"}
@@ -297,7 +352,7 @@ export default function Provider({ providerId, onBack }: { providerId: string; o
                                         onChange={(e) => setApiKey(e.target.value)}
                                         placeholder={mode === "edit" ? "Enter replacement API key" : "Paste your API key"}
                                         required
-                                        className="w-full rounded-lg border bg-background py-2 pl-3 pr-9 font-mono text-xs outline-none transition-colors focus:border-primary"
+                                        className="w-full rounded-md border bg-background py-2 pl-3 pr-9 font-mono text-xs outline-none transition-colors focus:border-primary"
                                     />
                                     <button
                                         type="button"
@@ -312,19 +367,15 @@ export default function Provider({ providerId, onBack }: { providerId: string; o
                                 <button
                                     type="submit"
                                     disabled={saveKey.isPending || !apiKey.trim()}
-                                    className="inline-flex h-[34px] items-center justify-center gap-1.5 rounded-lg bg-primary px-4 text-xs font-medium text-primary-foreground transition-opacity hover:opacity-90 disabled:opacity-50"
+                                    className="inline-flex cursor-pointer h-[34px] items-center justify-center gap-1.5 rounded-md bg-primary px-4 text-xs font-medium text-primary-foreground transition-opacity hover:opacity-90 disabled:opacity-50"
                                 >
                                     {saveKey.isPending && <Loader2 size={13} className="animate-spin" />}
                                     {mode === "edit" ? "Update Key" : "Save Key"}
                                 </button>
                                 <button
                                     type="button"
-                                    onClick={() => {
-                                        setMode("closed")
-                                        setApiKey("")
-                                        setShowKey(false)
-                                    }}
-                                    className="inline-flex h-[34px] items-center rounded-lg border bg-background px-3 text-xs font-medium hover:bg-muted"
+                                    onClick={resetKeyUi}
+                                    className="inline-flex h-[34px] cursor-pointer items-center rounded-md border bg-background px-3 text-xs font-medium hover:bg-muted"
                                 >
                                     Cancel
                                 </button>
@@ -338,7 +389,18 @@ export default function Provider({ providerId, onBack }: { providerId: string; o
                         <div className="h-3 w-44 animate-pulse rounded bg-muted/70" />
                         <div className="h-7 w-28 animate-pulse rounded-md bg-muted/60" />
                     </div>
-                ) : !keyData ? (
+                ) : keysError ? (
+                    <div className="flex items-center justify-between px-5 py-4 text-xs text-destructive">
+                        <span>Failed to load API key status.</span>
+                        <button
+                            type="button"
+                            onClick={() => refetchKeys()}
+                            className="inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-foreground hover:bg-muted"
+                        >
+                            <RefreshCw size={11} /> Retry
+                        </button>
+                    </div>
+                ) : !hasKey ? (
                     <div className="flex flex-col items-center justify-center gap-2 px-5 py-12 text-center">
                         <div className="flex size-10 items-center justify-center rounded-full border bg-muted/40">
                             <KeyRound size={17} className="text-muted-foreground" />
@@ -365,16 +427,20 @@ export default function Provider({ providerId, onBack }: { providerId: string; o
                                 <>
                                     <button
                                         type="button"
-                                        disabled={revokeKey.isPending}
-                                        onClick={() => revokeKey.mutate()}
-                                        className="inline-flex items-center gap-1 rounded-md bg-destructive px-2.5 py-1 text-[11px] font-medium text-destructive-foreground hover:opacity-90 disabled:opacity-50"
+                                        disabled={revokeOrRemoveKey.isPending}
+                                        onClick={() => revokeOrRemoveKey.mutate("remove")}
+                                        className="inline-flex cursor-pointer items-center gap-1 rounded-md bg-destructive px-2.5 py-1 text-[11px] font-medium text-destructive-foreground hover:opacity-90 disabled:opacity-50"
                                     >
-                                        {revokeKey.isPending ? <Loader2 size={11} className="animate-spin" /> : "Confirm"}
+                                        {revokeOrRemoveKey.isPending && revokeAction === "remove" ? (
+                                            <Loader2 size={11} className="animate-spin" />
+                                        ) : (
+                                            "Confirm"
+                                        )}
                                     </button>
                                     <button
                                         type="button"
                                         onClick={() => setConfirmDelete(false)}
-                                        className="rounded-md border px-2 py-1 text-[11px] font-medium hover:bg-muted"
+                                        className="rounded-md border px-2 cursor-pointer py-1 text-[11px] font-medium hover:bg-muted"
                                     >
                                         Cancel
                                     </button>
@@ -388,18 +454,23 @@ export default function Provider({ providerId, onBack }: { providerId: string; o
                                             setConfirmDelete(false)
                                             setMode((m) => (m === "edit" ? "closed" : "edit"))
                                         }}
-                                        className="inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-[11px] font-medium transition-colors hover:bg-muted"
+                                        className="inline-flex items-center cursor-pointer gap-1 rounded-md border px-2.5 py-1 text-[11px] font-medium transition-colors hover:bg-muted"
                                     >
                                         <Pencil size={11} /> Modify
                                     </button>
                                     {!revoked && (
                                         <button
                                             type="button"
-                                            disabled={revokeKey.isPending}
-                                            onClick={() => revokeKey.mutate()}
-                                            className="inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-[11px] font-medium transition-colors hover:bg-muted disabled:opacity-50"
+                                            disabled={revokeOrRemoveKey.isPending}
+                                            onClick={() => revokeOrRemoveKey.mutate("revoke")}
+                                            className="inline-flex items-center cursor-pointer gap-1 rounded-md border px-2.5 py-1 text-[11px] font-medium transition-colors hover:bg-muted disabled:opacity-50"
                                         >
-                                            <Ban size={11} /> Revoke
+                                            {revokeOrRemoveKey.isPending && revokeAction === "revoke" ? (
+                                                <Loader2 size={11} className="animate-spin" />
+                                            ) : (
+                                                <Ban size={11} />
+                                            )}
+                                            Revoke
                                         </button>
                                     )}
                                     <button
@@ -408,7 +479,7 @@ export default function Provider({ providerId, onBack }: { providerId: string; o
                                             setMode("closed")
                                             setConfirmDelete(true)
                                         }}
-                                        className="inline-flex items-center gap-1 rounded-md border border-transparent px-2.5 py-1 text-[11px] font-medium text-destructive transition-colors hover:border-destructive/20 hover:bg-destructive/10"
+                                        className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-transparent px-2.5 py-1 text-[11px] font-medium text-destructive transition-colors hover:border-destructive/20 hover:bg-destructive/10"
                                     >
                                         <Trash2 size={11} /> Remove
                                     </button>

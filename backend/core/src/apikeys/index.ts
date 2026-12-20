@@ -73,7 +73,8 @@ class AI_API_KEY {
     public getApiKey = async (userId: string, provider: AIProvider) => {
         const api = await ApiKeys.findOne({ userId, provider, isRevoked: false }).lean();
 
-        if (!api) throw new VelocityError({ statusCode: 403, message: "Envalid Provider or Unable to Access Api key" });
+        // if (!api) throw new VelocityError({ statusCode: 403, message: "Envalid Provider or Unable to Access Api key" });
+        if (!api) return null;
         const key = AESGCM.decrypt(api.iv, api.authTag, api.encryptedKey);
         return { ...api, iv: null, algorithm: null, authTag: null, encryptedKey: null, key: key };
     }

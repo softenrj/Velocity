@@ -147,14 +147,9 @@ function ApiIntegration({ onConfigure }: { onConfigure: (providerId: string) => 
                             .map((provider) => (
                                 <div
                                     key={provider._id}
-                                    className="
-                                        group min-w-0 overflow-hidden
-                                        rounded-lg border bg-card p-3
-                                        transition-all duration-200
-                                        hover:border-primary/40
-                                        hover:bg-muted/20
-                                    "
+                                    className={` group min-w-0 overflow-hidden rounded-lg border relative bg-card p-3 transition-all duration-200 hover:border-primary/40 hover:bg-muted/20`}
                                 >
+                                    {!provider.isActive && <div className="bg-black opacity-5 absolute inset-0" />}
                                     {/* Header */}
                                     <div className="flex min-w-0 items-center gap-2.5">
                                         <div className="
@@ -228,7 +223,7 @@ function ApiIntegration({ onConfigure }: { onConfigure: (providerId: string) => 
                                             />
                                         </a>
 
-                                        <button
+                                        {provider.isActive && <button
                                             type="button"
                                             onClick={() => handleConfigure(provider._id)}
                                             className="
@@ -241,7 +236,7 @@ function ApiIntegration({ onConfigure }: { onConfigure: (providerId: string) => 
                                         >
                                             <Settings2 size={13} />
                                             Configure
-                                        </button>
+                                        </button>}
                                     </div>
                                 </div>
                             ))}
